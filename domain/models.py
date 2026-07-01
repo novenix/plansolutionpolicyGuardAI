@@ -2,32 +2,32 @@ from pydantic import BaseModel, Field
 from typing import Literal, Dict, Any, List, Optional
 
 class VerificationResult(BaseModel):
-    """Resultado determinista de la evaluación de políticas."""
+    """Deterministic result of the policy evaluation."""
     decision: Literal["ALLOW", "ALERT", "BLOCK"]
     justification: str = Field(
         ..., 
-        description="Justificación corta del veredicto en 1 a 3 oraciones.",
+        description="Short justification of the verdict in 1 to 3 sentences.",
         max_length=500
     )
     confidence: float = Field(
         ..., 
-        description="Puntuación de confianza del veredicto entre 0.0 y 1.0.",
+        description="Verdict confidence score between 0.0 and 1.0.",
         ge=0.0,
         le=1.0
     )
 
 class Operation(BaseModel):
-    """Representa la operación (request o response) candidata a evaluar."""
+    """Represents the candidate operation (request or response) to evaluate."""
     type: Literal["request", "response"]
-    method: Optional[str] = Field(None, description="Método HTTP o método JSON-RPC (ej: GET, POST, tools/call).")
-    path: Optional[str] = Field(None, description="Path del endpoint de la API (ej: /v1/market-data).")
-    content: Optional[str] = Field(None, description="Contenido de texto o cuerpo en texto plano (ej: respuestas de LLM).")
-    parameters: Optional[Dict[str, Any]] = Field(None, description="Parámetros asociados a la llamada (query string o cuerpo JSON).")
+    method: Optional[str] = Field(None, description="HTTP method or JSON-RPC method (e.g., GET, POST, tools/call).")
+    path: Optional[str] = Field(None, description="API endpoint path (e.g., /v1/market-data).")
+    content: Optional[str] = Field(None, description="Text content or plain text body (e.g., LLM responses).")
+    parameters: Optional[Dict[str, Any]] = Field(None, description="Parameters associated with the call (query string or JSON body).")
 
 class Policy(BaseModel):
-    """Estructura de la política de seguridad asignada a un origen."""
-    allowed_apis: List[str] = Field(default_factory=list, description="Lista de paths de APIs permitidas (whitelist).")
-    pii_allowed: bool = Field(True, description="Indica si el origen tiene permitido recibir o enviar datos PII.")
-    allow_secrets: bool = Field(True, description="Indica si el origen tiene permitido enviar o recibir secretos/claves.")
-    allow_all: bool = Field(False, description="Bandera para permitir todo por defecto (debilitamiento de seguridad).")
-    block_all: bool = Field(False, description="Bandera para bloquear todo por defecto.")
+    """Structure of the security policy assigned to an origin."""
+    allowed_apis: List[str] = Field(default_factory=list, description="List of allowed API paths (whitelist).")
+    pii_allowed: bool = Field(True, description="Indicates if the origin is allowed to send or receive PII data.")
+    allow_secrets: bool = Field(True, description="Indicates if the origin is allowed to send or receive secrets/keys.")
+    allow_all: bool = Field(False, description="Flag to allow everything by default (weakening security).")
+    block_all: bool = Field(False, description="Flag to block everything by default.")

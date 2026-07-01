@@ -6,18 +6,18 @@ from typing import Optional
 from ports.llm_port import LLMClientPort
 
 class GeminiLLMAdapter(LLMClientPort):
-    """Adaptador secundario para comunicarse con la API de Google Gemini utilizando llamadas HTTPS estándar."""
+    """Secondary adapter to communicate with the Google Gemini API using standard HTTPS calls."""
     
     def __init__(self, api_key: Optional[str] = None) -> None:
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY")
         if not self.api_key:
-            raise ValueError("GEMINI_API_KEY no está configurada en las variables de entorno ni se pasó como argumento.")
+            raise ValueError("GEMINI_API_KEY is not configured in environment variables nor passed as an argument.")
             
     def query(self, prompt: str) -> str:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={self.api_key}"
         headers = {"Content-Type": "application/json"}
         
-        # Exigimos la respuesta formateada como JSON nativo
+        # Enforce JSON format in response
         data = {
             "contents": [{
                 "parts": [{"text": prompt}]
@@ -40,6 +40,6 @@ class GeminiLLMAdapter(LLMClientPort):
                 text_response = res_body["candidates"][0]["content"]["parts"][0]["text"]
                 return text_response.strip()
         except urllib.error.URLError as e:
-            raise RuntimeError(f"Fallo de conexión o red con la API de Gemini: {str(e)}")
+            raise RuntimeError(f"Network or connection failure with Gemini API: {str(e)}")
         except (KeyError, IndexError, json.JSONDecodeError) as e:
-            raise RuntimeError(f"Respuesta con estructura inesperada de la API de Gemini: {str(e)}")
+            raise RuntimeError(f"Unexpected structure in Gemini API response: {str(e)}")

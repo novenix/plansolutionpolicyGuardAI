@@ -4,7 +4,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from typing import Optional, Dict, Any
 
-# Cargar variables de entorno locales
+# Load local environment variables
 load_dotenv()
 
 from domain.models import Operation, VerificationResult
@@ -15,25 +15,25 @@ from adapters.secondary.registry_adapter import InMemoryPolicyRegistry
 
 app = FastAPI(
     title="Eve Guard Policy Verifier API",
-    description="Microservicio de verificación de políticas mediante LLM y DLP bajo Arquitectura Hexagonal.",
+    description="Policy verification microservice using LLM and DLP under Hexagonal Architecture.",
     version="1.0.0"
 )
 
-# --- Inyección de Dependencias en el Arranque ---
-# Instanciamos los adaptadores secundarios
+# --- Dependency Injection on Startup ---
+# Instantiate secondary adapters
 api_key = os.environ.get("GEMINI_API_KEY")
 if api_key:
     llm_adapter = GeminiLLMAdapter(api_key=api_key)
 else:
-    # Si no hay API Key configurada en las variables de entorno, usamos el simulador Mock por defecto
+    # If no API Key is configured in environment variables, use the Mock simulator by default
     llm_adapter = MockLLMAdapter()
 
 registry_adapter = InMemoryPolicyRegistry()
 
-# --- Modelos de Petición HTTP ---
+# --- HTTP Request Models ---
 class VerifyRequest(BaseModel):
     origin_id: str
-    policy_str: Optional[str] = None  # Es opcional; si no viene, se busca en el registro
+    policy_str: Optional[str] = None  # Optional; if not provided, searched in registry
     operation: Operation
 
 class RegisterPolicyRequest(BaseModel):
@@ -43,19 +43,19 @@ class RegisterPolicyRequest(BaseModel):
 class ReviewRequest(BaseModel):
     policy_str: str
 
-# --- Endpoints del Servicio ---
+# --- Service Endpoints ---
 
-@app.post("/verify", response_model=VerificationResult, summary="Verifica una operación candidato contra la política de un origen.")
+@app.post("/verify", response_model=VerificationResult, summary="Verifies a candidate operation against an origin's policy.")
 def verify_endpoint(payload: VerifyRequest):
     policy_str = payload.policy_str
     
-    # Si no se envía la política directamente en el body, la buscamos en el registro en memoria
+    # If policy is not sent directly in the body, look it up in the in-memory registry
     if not policy_str:
         policy_str = registry_adapter.get_policy(payload.origin_id)
         if not policy_str:
             raise HTTPException(
                 status_code=400, 
-                detail=f"No se encontró ninguna política registrada para el origen '{payload.origin_id}' y no se envió una en la petición."
+                detail=f"No policy registered for origin '{payload.origin_id}' and none was provided in the request."
             )
             
     service = PolicyVerificationService(llm_client=llm_adapter)
@@ -65,26 +65,26 @@ def verify_endpoint(payload: VerifyRequest):
         operation=payload.operation
     )
 
-@app.post("/policies", summary="Registra o actualiza la política asignada a un origen.")
+@app.post("/policies", summary="Registers or updates the policy assigned to an origin.")
 def register_policy_endpoint(payload: RegisterPolicyRequest):
     registry_adapter.register_policy(payload.origin_id, payload.policy_str)
-    return {"status": "success", "message": f"Política registrada correctamente para el origen '{payload.origin_id}'."}
+    return {"status": "success", "message": f"Policy successfully registered for origin '{payload.origin_id}'."}
 
-@app.get("/policies/{origin_id}", summary="Obtiene la política registrada para un origen.")
+@app.get("/policies/{origin_id}", summary="Gets the registered policy for an origin.")
 def get_policy_endpoint(origin_id: str):
     policy = registry_adapter.get_policy(origin_id)
     if not policy:
-        raise HTTPException(status_code=404, detail=f"No se encontró política para el origen '{origin_id}'.")
+        raise HTTPException(status_code=404, detail=f"No policy found for origin '{origin_id}'.")
     return {"origin_id": origin_id, "policy_str": policy}
 
-@app.delete("/policies/{origin_id}", summary="Elimina la política de un origen.")
+@app.delete("/policies/{origin_id}", summary="Deletes the policy of an origin.")
 def delete_policy_endpoint(origin_id: str):
     success = registry_adapter.remove_policy(origin_id)
     if not success:
-        raise HTTPException(status_code=404, detail=f"No se encontró política para el origen '{origin_id}' para eliminar.")
-    return {"status": "success", "message": f"Política eliminada correctamente para el origen '{origin_id}'."}
+        raise HTTPException(status_code=404, detail=f"No policy found for origin '{origin_id}' to delete.")
+    return {"status": "success", "message": f"Policy successfully deleted for origin '{origin_id}'."}
 
-@app.post("/policies/review", summary="Audita si una política dada es segura (SAFE) o riesgosa (RISKY).")
+@app.post("/policies/review", summary="Audits whether a given policy is safe (SAFE) or risky (RISKY).")
 def review_endpoint(payload: ReviewRequest):
     service = PolicyVerificationService(llm_client=llm_adapter)
     return service.review_policy_safety(policy_str=payload.policy_str)

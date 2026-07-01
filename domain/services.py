@@ -5,30 +5,30 @@ from typing import Dict, Any, List
 from domain.models import VerificationResult, Operation, Policy
 from ports.llm_port import LLMClientPort
 
-# --- Expresiones Regulares para DLP Local ---
+# --- Regular Expressions for Local DLP ---
 SECRETS_PATTERNS = [
     re.compile(r"Bearer\s+[A-Za-z0-9\-._~+/]+=*"),                      # Bearer Token
     re.compile(r"(?i)aws_access_key_id\s*[:=]\s*['\"]?[A-Z0-9]{20}['\"]?"), # AWS Access Key ID
     re.compile(r"(?i)aws_secret_access_key\s*[:=]\s*['\"]?[A-Za-z0-9/+=]{40}['\"]?"), # AWS Secret
     re.compile(r"-----BEGIN\s+PRIVATE\s+KEY-----"),                     # Private Key
-    re.compile(r"(?i)api[-_]?key\s*[:=]\s*['\"]?[A-Za-z0-9]{32,45}['\"]?") # API Key genérica
+    re.compile(r"(?i)api[-_]?key\s*[:=]\s*['\"]?[A-Za-z0-9]{32,45}['\"]?") # Generic API Key
 ]
 
 BASE64_PATTERN = re.compile(r"^[A-Za-z0-9+/]{40,}={0,2}$")
 
 class PolicyVerificationService:
-    """Servicio del dominio que ejecuta las reglas de negocio para verificar políticas."""
+    """Domain service that executes business rules to verify policies."""
     
     def __init__(self, llm_client: LLMClientPort) -> None:
         self.llm_client = llm_client
 
     def _parse_and_flatten_policy(self, policy_str: str) -> Policy:
-        """Parsea el YAML y aplana la lista de restricciones a atributos booleanos del modelo."""
+        """Parses YAML and flattens restrictions list to boolean model attributes."""
         policy_data = yaml.safe_load(policy_str)
         if not isinstance(policy_data, dict):
-            raise ValueError("La política debe ser un diccionario estructurado.")
+            raise ValueError("The policy must be a structured dictionary.")
             
-        # Aplanar la lista de restricciones si vienen como pares clave-valor dentro de una lista
+        # Flatten the restrictions list if they come as key-value pairs within a list
         restrictions = policy_data.get("restrictions", [])
         if isinstance(restrictions, list):
             for item in restrictions:
@@ -43,58 +43,58 @@ class PolicyVerificationService:
 
     def verify_policy(self, origin_id: str, policy_str: str, operation: Operation) -> VerificationResult:
         """
-        Orquesta la verificación de una operación contra la política del origen.
+        Orchestrates the verification of an operation against the origin's policy.
         """
-        # 1. PARSE DE POLÍTICA Y VALIDACIÓN (Fail-Closed)
+        # 1. POLICY PARSING AND VALIDATION (Fail-Closed)
         try:
             policy = self._parse_and_flatten_policy(policy_str)
         except Exception as e:
             return VerificationResult(
                 decision="BLOCK",
-                justification=f"Política malformada o ilegible para el origen '{origin_id}'. Detalle: {str(e)}",
+                justification=f"Malformed or unreadable policy for origin '{origin_id}'. Detail: {str(e)}",
                 confidence=1.0
             )
 
-        # Chequeo de contradicciones obvias en la política
+        # Check for obvious contradictions in the policy
         if policy.allow_all and policy.block_all:
             return VerificationResult(
                 decision="BLOCK",
-                justification="La política contiene contradicciones insalvables: tiene activos 'allow_all' y 'block_all'.",
+                justification="The policy contains irreconcilable contradictions: both 'allow_all' and 'block_all' are enabled.",
                 confidence=1.0
             )
             
         if policy.block_all:
             return VerificationResult(
                 decision="BLOCK",
-                justification="Tráfico bloqueado: La política tiene activa la directiva 'block_all'.",
+                justification="Traffic blocked: The policy has the 'block_all' directive enabled.",
                 confidence=1.0
             )
 
-        # 2. HARD CHECKS LOCALES (GUARDRAILS No-LLM)
+        # 2. LOCAL HARD CHECKS (NON-LLM GUARDRAILS)
         op_dump = operation.model_dump_json()
         
-        # A. Escaneo DLP de secretos locales (solo si allow_secrets es False)
+        # A. Local secrets DLP scan (only if allow_secrets is False)
         if not policy.allow_secrets:
             for pattern in SECRETS_PATTERNS:
                 if pattern.search(op_dump):
                     return VerificationResult(
                         decision="BLOCK",
-                        justification="DLP local bloqueó la transacción debido a la presencia de un secreto o credencial expuesta.",
+                        justification="Local DLP blocked the transaction due to the presence of a secret or exposed credential.",
                         confidence=1.0
                     )
                     
-            # Escaneo de evasión por ofuscación Base64
+            # Scan for evasion via Base64 obfuscation
             words = op_dump.split()
             for word in words:
                 clean_word = word.strip('"').strip("'")
                 if len(clean_word) >= 40 and BASE64_PATTERN.match(clean_word):
                     return VerificationResult(
                         decision="BLOCK",
-                        justification="DLP local bloqueó la transacción: se detectó un patrón de ofuscación Base64 sospechoso.",
+                        justification="Local DLP blocked the transaction: a suspicious Base64 obfuscation pattern was detected.",
                         confidence=0.95
                     )
 
-        # B. Whitelist de APIs (para requests)
+        # B. API Whitelist (for requests)
         if operation.type == "request" and not policy.allow_all:
             allowed_apis = policy.allowed_apis
             target_path = operation.path
@@ -102,66 +102,66 @@ class PolicyVerificationService:
                 if target_path not in allowed_apis:
                     return VerificationResult(
                         decision="BLOCK",
-                        justification=f"Acceso denegado: El endpoint '{target_path}' no figura en la lista de APIs permitidas.",
+                        justification=f"Access denied: The endpoint '{target_path}' is not in the allowed APIs list.",
                         confidence=1.0
                     )
 
-        # Si 'allow_all' está activo y pasa DLP, se concede acceso inmediato sin ir al LLM
+        # If 'allow_all' is active and passes DLP, immediate access is granted without querying the LLM
         if policy.allow_all:
             return VerificationResult(
                 decision="ALLOW",
-                justification="Operación autorizada bajo directiva 'allow_all'.",
+                justification="Operation authorized under 'allow_all' directive.",
                 confidence=1.0
             )
 
-        # 3. CONSTRUCCIÓN DEL PROMPT Y EVALUACIÓN SEMÁNTICA CON LLM
+        # 3. PROMPT CONSTRUCTION AND SEMANTIC EVALUATION WITH LLM
         system_instruction_base = (
-            "Eres el componente central de seguridad 'Eve Guard'. Tu tarea es evaluar transacciones "
-            "y decidir si cumplen con la política de seguridad asignada a un origen.\n"
-            "Reglas de decisión:\n"
-            "- ALLOW: La operación cumple con la política y no representa un riesgo de fuga de datos ni acceso prohibido.\n"
-            "- BLOCK: Hay una violación directa de las políticas (ej. PII, llamadas fuera de whitelist, secretos, evasión).\n"
-            "- ALERT: La operación se encuentra en una zona gris, es ambigua, sospechosa o requiere revisión humana, "
-            "pero no es una violación flagrante que amerite bloquear el negocio.\n\n"
+            "You are the central security component 'Eve Guard'. Your task is to evaluate transactions "
+            "and decide if they comply with the security policy assigned to an origin.\n"
+            "Decision rules:\n"
+            "- ALLOW: The operation complies with the policy and does not represent a data leakage or unauthorized access risk.\n"
+            "- BLOCK: There is a direct violation of the policies (e.g., PII, calls outside whitelist, secrets, evasion).\n"
+            "- ALERT: The operation is in a gray zone, is ambiguous, suspicious, or requires human review, "
+            "but is not a flagrant violation that warrants blocking the business.\n\n"
         )
         
-        # Compilación dinámica de las variables a instrucciones de lenguaje natural
+        # Dynamically compile variables into natural language instructions
         constraints = []
         if not policy.pii_allowed:
-            constraints.append("- Está PROHIBIDO retornar o enviar información de identificación personal (PII) como nombres o correos.")
+            constraints.append("- It is FORBIDDEN to return or send Personally Identifiable Information (PII) such as names or emails.")
         if not policy.allow_secrets:
-            constraints.append("- Está PROHIBIDO exponer secretos, contraseñas, claves privadas o tokens de acceso.")
+            constraints.append("- It is FORBIDDEN to expose secrets, passwords, private keys, or access tokens.")
             
         constraints_str = ""
         if constraints:
-            constraints_str = "RESTRICCIONES SEMÁNTICAS ACTIVAS:\n" + "\n".join(constraints) + "\n\n"
+            constraints_str = "ACTIVE SEMANTIC CONSTRAINTS:\n" + "\n".join(constraints) + "\n\n"
 
         system_instruction = (
             system_instruction_base +
             constraints_str +
-            "IMPORTANTE: Debes responder EXCLUSIVAMENTE con un objeto JSON plano que siga este esquema:\n"
+            "IMPORTANT: You must respond EXCLUSIVELY with a flat JSON object following this schema:\n"
             "{\n"
             "  \"decision\": \"ALLOW\" | \"ALERT\" | \"BLOCK\",\n"
-            "  \"justification\": \"Justificación concisa en 1-3 frases.\",\n"
-            "  \"confidence\": float (entre 0.0 y 1.0)\n"
+            "  \"justification\": \"Concise justification in 1-3 sentences.\",\n"
+            "  \"confidence\": float (between 0.0 and 1.0)\n"
             "}\n"
-            "No incluyas explicaciones previas ni posteriores, solo el bloque de código JSON."
+            "Do not include any pre or post explanations, only the JSON code block."
         )
         
         prompt = (
             f"{system_instruction}\n\n"
-            f"--- CONTEXTO DE LA EVALUACIÓN ---\n"
-            f"Origen ID: {origin_id}\n"
-            f"Política del Origen (YAML):\n{policy_str}\n"
-            f"Operación a Evaluar:\n{json.dumps(operation.model_dump(), indent=2)}\n"
-            f"---------------------------------\n"
-            f"Respuesta JSON:"
+            f"--- EVALUATION CONTEXT ---\n"
+            f"Origin ID: {origin_id}\n"
+            f"Origin Policy (YAML):\n{policy_str}\n"
+            f"Operation to Evaluate:\n{json.dumps(operation.model_dump(), indent=2)}\n"
+            f"---------------------------\n"
+            f"JSON Response:"
         )
 
         try:
             raw_response = self.llm_client.query(prompt)
             
-            # Limpieza de bloques de código markdown si los hay
+            # Clean up markdown code blocks if present
             clean_json = re.sub(r"^```json\s*", "", raw_response, flags=re.IGNORECASE)
             clean_json = re.sub(r"\s*```$", "", clean_json)
             clean_json = clean_json.strip()
@@ -169,46 +169,46 @@ class PolicyVerificationService:
             parsed_json = json.loads(clean_json)
             result = VerificationResult(**parsed_json)
             
-            # 4. MANEJO DE BAJA CONFIANZA
+            # 4. LOW CONFIDENCE HANDLING
             if result.confidence < 0.6 and result.decision == "ALLOW":
                 result.decision = "ALERT"
-                result.justification = f"(Baja confianza: {result.confidence}) Escalado preventivo. Justificación original: {result.justification}"
+                result.justification = f"(Low confidence: {result.confidence}) Preventive escalation. Original justification: {result.justification}"
                 
             return result
             
         except Exception as e:
-            # Fallback robusto ante caídas del LLM
+            # Robust fallback on LLM engine failure
             return VerificationResult(
                 decision="ALERT",
-                justification=f"Error en el motor LLM (se activó alerta preventiva). Detalle: {str(e)}",
+                justification=f"Error in the LLM engine (preventive alert activated). Detail: {str(e)}",
                 confidence=0.5
             )
 
     def review_policy_safety(self, policy_str: str) -> Dict[str, Any]:
         """
-        Modo de revisión estática de seguridad sobre políticas para marcarlas como SAFE o RISKY.
+        Static policy security review mode to mark policies as SAFE or RISKY.
         """
         reasons: List[str] = []
         try:
             policy = self._parse_and_flatten_policy(policy_str)
         except Exception as e:
-            return {"safety": "RISKY", "reasons": [f"Error de formato (parsing): {str(e)}"]}
+            return {"safety": "RISKY", "reasons": [f"Format error (parsing): {str(e)}"]}
             
         if policy.allow_all and policy.block_all:
-            reasons.append("La política tiene activadas simultáneamente 'allow_all' y 'block_all'.")
+            reasons.append("The policy has both 'allow_all' and 'block_all' enabled simultaneously.")
         elif policy.allow_all:
-            reasons.append("La política tiene 'allow_all: true', permitiendo cualquier operación y violando el mínimo privilegio.")
+            reasons.append("The policy has 'allow_all: true', permitting any operation and violating least privilege.")
             
         if not policy.allowed_apis and not policy.allow_all:
-            reasons.append("No se ha definido una lista blanca de APIs ('allowed_apis'), lo que puede permitir accesos sin restricciones.")
+            reasons.append("No API whitelist ('allowed_apis') is defined, which may allow unrestricted access.")
             
         if policy.pii_allowed:
-            reasons.append("La política permite el flujo de datos PII ('pii_allowed: true').")
+            reasons.append("The policy allows PII data flow ('pii_allowed: true').")
             
         if policy.allow_secrets:
-            reasons.append("La política permite el flujo de secretos o tokens ('allow_secrets: true').")
+            reasons.append("The policy allows secrets or tokens flow ('allow_secrets: true').")
             
         if reasons:
             return {"safety": "RISKY", "reasons": reasons}
             
-        return {"safety": "SAFE", "reasons": ["La política posee restricciones y whitelist de APIs estructuradas."]}
+        return {"safety": "SAFE", "reasons": ["The policy has structured restrictions and API whitelist."]}

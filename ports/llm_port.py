@@ -1,16 +1,16 @@
 from typing import Protocol
 
 class LLMClientPort(Protocol):
-    """Puerto de salida (driven port) para interactuar con el motor LLM."""
+    """Driven port to interact with the LLM engine."""
     
     def query(self, prompt: str) -> str:
         """
-        Envía un prompt estructurado al modelo de lenguaje.
+        Sends a structured prompt to the language model.
         
         Args:
-            prompt: String que contiene el contexto y las instrucciones.
+            prompt: String containing the context and instructions.
             
         Returns:
-            Respuesta en texto crudo del LLM (esperado en formato JSON string).
+            Raw text response from the LLM (expected as a JSON string).
         """
         ...

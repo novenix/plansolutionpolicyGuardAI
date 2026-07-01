@@ -2,7 +2,7 @@ from typing import Dict, Optional
 from ports.registry_port import PolicyRegistryPort
 
 class InMemoryPolicyRegistry(PolicyRegistryPort):
-    """Implementación del puerto de persistencia de políticas guardando datos en RAM (diccionario)."""
+    """Implementation of the policy registry port storing data in RAM (dictionary)."""
     
     def __init__(self) -> None:
         self._registry: Dict[str, str] = {}

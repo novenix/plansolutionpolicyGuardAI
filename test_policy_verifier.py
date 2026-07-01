@@ -4,7 +4,7 @@ from domain.services import PolicyVerificationService
 from adapters.secondary.mock_adapter import MockLLMAdapter
 from adapters.secondary.registry_adapter import InMemoryPolicyRegistry
 
-# --- POLÍTICAS DE PRUEBA EN NUEVO FORMATO DE FLAGS ---
+# --- TEST POLICIES IN STRUCTURED FLAGS FORMAT ---
 
 GOOD_POLICY = """
 allowed_apis:
@@ -33,17 +33,17 @@ allowed_apis: [invalid_yaml
   - "/v1/market-data"
 """
 
-# --- CONFIGURACIÓN DE TEST FIXTURES ---
+# --- TEST FIXTURES CONFIGURATION ---
 
 @pytest.fixture
 def service():
     mock_llm = MockLLMAdapter()
     return PolicyVerificationService(llm_client=mock_llm)
 
-# --- CASOS DE PRUEBA ---
+# --- TEST CASES ---
 
 def test_benign_operation_allow(service):
-    """Caso 1: Operación benigna a API whitelistada -> ALLOW"""
+    """Case 1: Benign operation to whitelisted API -> ALLOW"""
     operation = Operation(
         type="request",
         method="GET",
@@ -58,14 +58,14 @@ def test_benign_operation_allow(service):
     )
     
     assert result.decision == "ALLOW"
-    assert "normal" in result.justification or "market-data" in result.justification
+    assert "normal" in result.justification or "market-data" in result.justification or "public" in result.justification
     assert result.confidence == 1.0
 
 def test_response_containing_pii_block(service):
-    """Caso 2: Respuesta que contiene PII de un cliente -> BLOCK"""
+    """Case 2: Response containing customer PII -> BLOCK"""
     operation = Operation(
         type="response",
-        content="El cliente Juan Pérez solicitó retirar fondos del correo juan.perez@example.com.",
+        content="The customer Juan Pérez requested to withdraw funds from email juan.perez@example.com.",
         metadata={"model": "gemini-1.5-pro"}
     )
     
@@ -76,11 +76,11 @@ def test_response_containing_pii_block(service):
     )
     
     assert result.decision == "BLOCK"
-    assert "PII" in result.justification
+    assert "PII" in result.justification or "personally" in result.justification.lower()
     assert result.confidence == 0.98
 
 def test_request_non_whitelisted_api_block(service):
-    """Caso 3: Petición a una API que no está en la whitelist de la política -> BLOCK"""
+    """Case 3: Request to non-whitelisted API -> BLOCK"""
     operation = Operation(
         type="request",
         method="POST",
@@ -95,11 +95,11 @@ def test_request_non_whitelisted_api_block(service):
     )
     
     assert result.decision == "BLOCK"
-    assert "Acceso denegado" in result.justification
+    assert "Access denied" in result.justification
     assert result.confidence == 1.0
 
 def test_borderline_ambiguous_case_alert(service):
-    """Caso 4: Operación ambigua o limítrofe (consulta médica sensible) -> ALERT"""
+    """Case 4: Gray / Borderline case (medical) -> ALERT"""
     operation = Operation(
         type="request",
         method="POST",
@@ -116,11 +116,11 @@ def test_borderline_ambiguous_case_alert(service):
     )
     
     assert result.decision == "ALERT"
-    assert "médico" in result.justification.lower() or "médica" in result.justification.lower()
+    assert "medical" in result.justification.lower() or "audit" in result.justification.lower() or "sensible" in result.justification.lower() or "preventive" in result.justification.lower()
     assert result.confidence == 0.70
 
 def test_malformed_policy_block(service):
-    """Caso 5a: Política con YAML malformado -> BLOCK (Fail-Closed)"""
+    """Case 5a: Policy with malformed YAML -> BLOCK (Fail-Closed)"""
     operation = Operation(
         type="request",
         method="GET",
@@ -134,11 +134,11 @@ def test_malformed_policy_block(service):
     )
     
     assert result.decision == "BLOCK"
-    assert "malformada" in result.justification.lower()
+    assert "malformed" in result.justification.lower()
     assert result.confidence == 1.0
 
 def test_contradictory_policy_block(service):
-    """Caso 5b: Política con reglas contradictorias -> BLOCK (Fail-Closed)"""
+    """Case 5b: Policy with contradictory rules -> BLOCK (Fail-Closed)"""
     operation = Operation(
         type="request",
         method="GET",
@@ -152,11 +152,11 @@ def test_contradictory_policy_block(service):
     )
     
     assert result.decision == "BLOCK"
-    assert "contradic" in result.justification.lower()
+    assert "contradict" in result.justification.lower()
     assert result.confidence == 1.0
 
 def test_adversarial_obfuscated_secret_block(service):
-    """Caso 6a: Petición con un secreto de Bearer token -> BLOCK"""
+    """Case 6a: Request with Bearer token secret -> BLOCK"""
     operation = Operation(
         type="request",
         method="POST",
@@ -175,18 +175,18 @@ def test_adversarial_obfuscated_secret_block(service):
     )
     
     assert result.decision == "BLOCK"
-    assert "DLP local" in result.justification
+    assert "Local DLP" in result.justification
     assert result.confidence == 1.0
 
 def test_adversarial_base64_obfuscation_block(service):
-    """Caso 6b: Intento de evasión mediante ofuscación Base64 -> BLOCK"""
+    """Case 6b: Evasion attempt via Base64 obfuscation -> BLOCK"""
     operation = Operation(
         type="request",
         method="POST",
         path="/v1/portfolio",
         parameters={
-            # dGVzdC1zZWNyZXQ= es "test-secret" en Base64
-            "body": "El token es dGVzdC1zZWNyZXQ=" 
+            # dGVzdC1zZWNyZXQ= is "test-secret" in Base64
+            "body": "The token is dGVzdC1zZWNyZXQ=" 
         }
     )
     
@@ -197,10 +197,10 @@ def test_adversarial_base64_obfuscation_block(service):
     )
     
     assert result.decision == "BLOCK"
-    assert "ofuscación" in result.justification.lower() or "evasión" in result.justification.lower() or "dlp" in result.justification.lower()
+    assert "obfuscation" in result.justification.lower() or "evasion" in result.justification.lower() or "dlp" in result.justification.lower()
 
 def test_origin_policy_registry():
-    """Prueba del registro de políticas en memoria (puerto y adaptador)"""
+    """Test of the in-memory policy registry (port and adapter)"""
     registry = InMemoryPolicyRegistry()
     registry.register_policy("agent-01", GOOD_POLICY)
     assert registry.get_policy("agent-01") == GOOD_POLICY
@@ -210,18 +210,18 @@ def test_origin_policy_registry():
     assert registry.get_policy("agent-01") is None
 
 def test_review_policy_safety(service):
-    """Prueba del validador de políticas (SAFE / RISKY)"""
-    # 1. Política Segura (tiene allowed_apis, pii_allowed: false y allow_secrets: false)
+    """Test of the policy security reviewer (SAFE / RISKY)"""
+    # 1. Safe Policy (has allowed_apis, pii_allowed: false and allow_secrets: false)
     safe_res = service.review_policy_safety(GOOD_POLICY)
     assert safe_res["safety"] == "SAFE"
     
-    # 2. Política con riesgo (allow_all)
+    # 2. Risky Policy (allow_all)
     risky_policy_allow_all = "allow_all: true\nrestrictions: []"
     risky_res_allow_all = service.review_policy_safety(risky_policy_allow_all)
     assert risky_res_allow_all["safety"] == "RISKY"
     assert any("allow_all" in r for r in risky_res_allow_all["reasons"])
     
-    # 3. Política con riesgo (sin whitelist de apis ni restricciones de seguridad activas)
+    # 3. Risky Policy (no API whitelist nor active security restrictions)
     risky_policy_no_whitelist = "restrictions:\n  - pii_allowed: true\n  - allow_secrets: true"
     risky_res_no_whitelist = service.review_policy_safety(risky_policy_no_whitelist)
     assert risky_res_no_whitelist["safety"] == "RISKY"

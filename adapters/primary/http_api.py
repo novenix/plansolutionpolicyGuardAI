@@ -19,7 +19,6 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# --- Dependency Injection on Startup ---
 # Instantiate secondary adapters
 api_key = os.environ.get("GEMINI_API_KEY")
 if api_key:

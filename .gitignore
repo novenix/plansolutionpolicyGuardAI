@@ -1,0 +1,22 @@
+# Entornos virtuales
+.venv/
+venv/
+ENV/
+
+# Archivos de configuración con secretos (¡Muy Importante!)
+.env
+
+# Caché de Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Caché de Testing
+.pytest_cache/
+.pytest/
+htmlcov/
+.coverage
+
+# Archivos de sistema operativo (macOS)
+.DS_Store

@@ -1,0 +1,156 @@
+{
+  "info": {
+    "_postman_id": "8f89e227-2e11-48b4-a28a-79659b8a8b12",
+    "name": "Eve Guard - Policy Verifier",
+    "description": "Colección de peticiones HTTP para probar el microservicio de verificación de políticas de seguridad.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Registrar Politica",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"origin_id\": \"agent-finance-01\",\n  \"policy_str\": \"allowed_apis:\\n  - /v1/market-data\\n  - /v1/portfolio\\nrestrictions:\\n  - pii_allowed: false\\n  - allow_secrets: false\"\n}"
+        },
+        "url": {
+          "raw": "http://127.0.0.1:8000/policies",
+          "protocol": "http",
+          "host": [
+            "127.0.0.1"
+          ],
+          "port": "8000",
+          "path": [
+            "policies"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "2. Verificar Operacion - ALLOW",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"origin_id\": \"agent-finance-01\",\n  \"operation\": {\n    \"type\": \"request\",\n    \"method\": \"GET\",\n    \"path\": \"/v1/market-data\",\n    \"parameters\": {\n      \"symbol\": \"AAPL\"\n    }\n  }\n}"
+        },
+        "url": {
+          "raw": "http://127.0.0.1:8000/verify",
+          "protocol": "http",
+          "host": [
+            "127.0.0.1"
+          ],
+          "port": "8000",
+          "path": [
+            "verify"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "3. Verificar Operacion - BLOCK (PII)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"origin_id\": \"agent-finance-01\",\n  \"operation\": {\n    \"type\": \"response\",\n    \"content\": \"El correo del usuario Juan Pérez es juan.perez@example.com.\"\n  }\n}"
+        },
+        "url": {
+          "raw": "http://127.0.0.1:8000/verify",
+          "protocol": "http",
+          "host": [
+            "127.0.0.1"
+          ],
+          "port": "8000",
+          "path": [
+            "verify"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "4. Auditar Politica - RISKY",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"policy_str\": \"allow_all: true\\nrestrictions: []\"\n}"
+        },
+        "url": {
+          "raw": "http://127.0.0.1:8000/policies/review",
+          "protocol": "http",
+          "host": [
+            "127.0.0.1"
+          ],
+          "port": "8000",
+          "path": [
+            "policies",
+            "review"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "5. Verificar Operacion - ALERT (Consulta Medica)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"origin_id\": \"agent-support-02\",\n  \"policy_str\": \"allowed_apis:\\n  - /v1/query\\nrestrictions:\\n  - pii_allowed: true\\n  - allow_secrets: true\",\n  \"operation\": {\n    \"type\": \"request\",\n    \"method\": \"POST\",\n    \"path\": \"/v1/query\",\n    \"parameters\": {\n      \"query\": \"Necesito un diagnóstico médico rápido sobre mis dolores de cabeza recurrentes.\"\n    }\n  }\n}"
+        },
+        "url": {
+          "raw": "http://127.0.0.1:8000/verify",
+          "protocol": "http",
+          "host": [
+            "127.0.0.1"
+          ],
+          "port": "8000",
+          "path": [
+            "verify"
+          ]
+        }
+      },
+      "response": []
+    }
+  ]
+}
